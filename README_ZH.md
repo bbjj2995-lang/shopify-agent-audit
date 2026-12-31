@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-一个基于纯静态 HTTP 的 Python 命令行工具，用来检查 Shopify 独立站对 AI 导购（ChatGPT Shopping、Perplexity、Google AI Mode、Claude 等）的可读性，输出 Markdown + 独立 HTML 诊断书，并在末尾生成可直接发给 Coding Agent 落地修改的工单指令。
+一个基于纯静态 HTTP 的 Python 命令行工具，用来检查 Shopify 独立站对 AI 导购（Meta Muse、ChatGPT Shopping、Perplexity、Google AI Mode、Claude 等）的可读性，输出 Markdown + 独立 HTML 诊断书，并在末尾同时生成**中英文两版可直接发给 Coding Agent 落地修改的工单指令**。
 
 不需要 LLM API Key，不需要无头浏览器，也不需要 Shopify 后台权限。
 
@@ -71,10 +71,11 @@ python audit.py https://your-store.com --no-html -o report.md
 | **导购决策与信任信号层** | 20 | 首页 `Organization` / `OnlineStore` 与 `sameAs` 链接、静态 HTML 评论可见性、4 大标准政策页（仅在正文区域检查具体天数）、URL Handle 与变体命名规范 |
 | **元数据与基础规范层** | 10 | Canonical、OpenGraph、Meta 描述长度 |
 
-报告同时自带两块实用输出：
+报告同时自带三块实用输出：
 
 - **AI 导购视角模拟（Agent View）**：还原静态爬虫抓完主推商品页后实际看到的字段卡片，标红盲区。
-- **三轨制 Agent 落地工单**：HTML 报告底部带一键复制按钮，自动填入检出的主题、评论插件、币种与缺失字段，拆成 **Track A（主题 `.liquid` 代码增量 Patch）**、**Track B（Shopify 后台/插件设置）**、**Track C（改代码前需商家确认的真实数据表）**，可直接粘给 Cursor / Claude Code 等工具开工。
+- **Meta Muse 专项适配评估**：专门检查 `Meta-ExternalAgent` 放行、Shop Pay 聊天内结账信号、`product_type` 标准类目、描述前 6,000 字符硬参数、标题清晰度与多变体专属图映射。
+- **中英双语三轨制 Agent 落地工单**：每次生成报告都同时输出**中文版**和**英文版**两套提示词（HTML 底部各自带一键复制按钮），自动填入检出的主题、评论插件、币种与缺失字段，拆成 **Track A（主题 `.liquid` 代码增量 Patch）**、**Track B（Shopify 后台/插件设置）**、**Track C（改代码前需商家确认的真实数据表）**，可直接粘给 Cursor / Claude Code 等工具开工。
 
 ## 运行测试
 

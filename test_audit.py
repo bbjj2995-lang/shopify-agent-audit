@@ -350,6 +350,9 @@ class TestEndToEndMockedAudit(unittest.TestCase):
         )
         self.assertIn("五维体检评分总览", report_zh)
         self.assertIn("AI 导购视角模拟", report_zh)
+        self.assertIn("Meta Muse 购物 Agent 专项适配评估", report_zh)
+        self.assertIn("中文版 AI 落地提示词", report_zh)
+        self.assertIn("English AI Agent Handoff Prompt", report_zh)
         self.assertIn("Track A", report_zh)
         self.assertIn("Track B", report_zh)
         self.assertIn("Track C", report_zh)
@@ -360,6 +363,8 @@ class TestEndToEndMockedAudit(unittest.TestCase):
         self.assertIn("<!DOCTYPE html>", report_html)
         self.assertIn("demo-store.example", report_html)
         self.assertIn("PRICE MISMATCH", report_html)
+        self.assertIn("agent-handoff-zh", report_html)
+        self.assertIn("agent-handoff-en", report_html)
         self.assertIn("fallbackCopy", report_html)
 
     def test_multicurrency_does_not_false_flag_price_mismatch(self):

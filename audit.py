@@ -34,6 +34,8 @@ AI_BOTS = [
     "ClaudeBot",
     "Google-Extended",
     "Applebot-Extended",
+    "Meta-ExternalAgent",
+    "Meta-ExternalFetcher",
 ]
 
 POLICY_PATHS = {
@@ -163,6 +165,10 @@ class ProductAudit:
     catalog_prices: list[str] = field(default_factory=list)
     catalog_currency: str | None = None
     catalog_variant_count: int | None = None
+    catalog_product_type: str = ""
+    variant_image_mapped: bool | None = None
+    muse_title_clear: bool = True
+    muse_top6k_specs_ok: bool = True
     catalog_sku_present: bool | None = None
     catalog_barcode_present: bool | None = None
     variant_naming_issue: bool = False
@@ -1276,6 +1282,18 @@ def _check_variant_naming(variants: list[dict[str, Any]]) -> bool:
     return bad_titles > 0
 
 
+def _check_variant_image_mapping(variants: list[dict[str, Any]]) -> bool | None:
+    """Return True if multi-variant products map distinct images to variants (important for Meta Muse)."""
+    if len(variants) <= 1:
+        return None
+    mapped = sum(
+        1
+        for v in variants
+        if isinstance(v, dict) and (v.get("featured_image") or v.get("image_id"))
+    )
+    return mapped >= max(1, len(variants) // 2)
+
+
 def _discover_products_from_sitemap(
     session: requests.Session,
     base_url: str,
@@ -1343,7 +1361,9 @@ def _enrich_product_via_single_json(
     variants = prod.get("variants") if isinstance(prod.get("variants"), list) else []
     entry["title"] = prod.get("title") or entry["title"]
     entry["body_html"] = prod.get("body_html") or ""
+    entry["product_type"] = str(prod.get("product_type") or "").strip()
     entry["variant_count"] = len(variants)
+    entry["variant_image_mapped"] = _check_variant_image_mapping(variants)
     entry["prices"] = [
         str(v.get("price")) for v in variants if isinstance(v, dict) and v.get("price") is not None
     ]
@@ -1447,7 +1467,9 @@ def discover_products(
                             "url": urljoin(base_url, f"/products/{handle}") if handle else "",
                             "prices": variant_prices,
                             "currency": store_currency,
+                            "product_type": str(item.get("product_type") or "").strip(),
                             "variant_count": len(variants),
+                            "variant_image_mapped": _check_variant_image_mapping(variants),
                             "sku_present": sku_ok,
                             "barcode_present": barcode_ok,
                             "variant_naming_issue": _check_variant_naming(variants),
@@ -1548,7 +1570,9 @@ def _audit_single_product(
         dirty_url_handle=dirty_handle,
         catalog_prices=list(entry.get("prices") or []),
         catalog_currency=entry.get("currency"),
+        catalog_product_type=str(entry.get("product_type") or "").strip(),
         catalog_variant_count=entry.get("variant_count"),
+        variant_image_mapped=entry.get("variant_image_mapped"),
         catalog_sku_present=entry.get("sku_present"),
         catalog_barcode_present=entry.get("barcode_present"),
         variant_naming_issue=bool(entry.get("variant_naming_issue", False)),
@@ -1609,6 +1633,21 @@ def _audit_single_product(
     real_title = jmeta.get("product_name") or content.get("h1_title") or ""
     if real_title and (pa.title == unquote(raw_handle) or "%" in pa.title or "-" in pa.title and " " not in pa.title):
         pa.title = real_title
+
+    # Meta Muse shopping-strategy heuristics:
+    # 1) Clear descriptive title (avoid vague 1-word codenames or >140 char keyword stuffing)
+    title_words = re.findall(r"[A-Za-z0-9]+|[\u4e00-\u9fff]+", pa.title)
+    pa.muse_title_clear = (len(title_words) >= 2) and (len(pa.title) <= 140)
+
+    # 2) Key specs / materials / sizing present within the top 6,000 chars (Meta Catalog limit)
+    top6k_text = ""
+    if entry.get("body_html"):
+        top6k_text = BeautifulSoup(str(entry["body_html"]), "html.parser").get_text(" ", strip=True)[:6000]
+    else:
+        top6k_text = BeautifulSoup(resp.text, "html.parser").get_text(" ", strip=True)[:6000]
+    pa.muse_top6k_specs_ok = (len(top6k_text) >= 120) and bool(
+        SPEC_KEYWORD_PATTERN.search(top6k_text) or content["has_table"] or content["has_details"]
+    )
 
     pa.word_count = content["word_count"]
     pa.body_word_count = content["body_word_count"]
@@ -2139,6 +2178,28 @@ def run_audit_full(
     product_audits = audit_products(
         sess, products, timeout=timeout, concurrency=concurrency, site_ctx=site_ctx
     )
+
+    # Meta Muse Agentic Checkout signal check (0 extra requests; derived from homepage + product pages)
+    has_shop_pay = "Shop Pay" in (site_ctx.payment_methods or [])
+    checks.append(
+        CheckItem(
+            "Muse Checkout",
+            "Meta Muse / Shop Pay Agentic Checkout",
+            "PASS" if has_shop_pay else "WARN",
+            (
+                f"Detected Shop Pay express checkout signal ({', '.join(site_ctx.payment_methods)}). Ready for Meta Muse in-chat checkout."
+                if has_shop_pay
+                else "No Shop Pay signal detected in static HTML. Meta Muse relies on Shopify Catalog + Shop Pay for frictionless in-chat purchases."
+            ),
+            ""
+            if has_shop_pay
+            else "Enable Shop Pay and verify `Sales Channels > Agentic` (Meta / Shopify Catalog sync) in Shopify Admin.",
+            dimension="decision_trust",
+            fix_id="" if has_shop_pay else "muse_checkout",
+            priority="P1",
+        )
+    )
+
     scorecard = compute_scorecard(checks, product_audits)
     report_md = build_markdown_report(
         base_url, checks, product_audits, lang=lang, scorecard=scorecard, site_ctx=site_ctx

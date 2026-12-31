@@ -515,7 +515,55 @@ def collect_prescriptions(
             )
         )
 
-    # 15. Meta hygiene (P2)
+    # 15. Meta Muse specific checks: Shop Pay, product_type, top-6k specs, variant images (P1)
+    muse_c = check_map.get("Meta Muse / Shop Pay Agentic Checkout")
+    if muse_c and muse_c.status != "PASS":
+        items.append(
+            Prescription(
+                priority="P1",
+                track="B",
+                title_zh="开启 Shop Pay 并核查 Shopify Agentic 渠道（适配 Meta Muse 聊天内结账）",
+                title_en="Enable Shop Pay & Verify Shopify Agentic Channel for Meta Muse Checkout",
+                symptom_zh=muse_c.detail,
+                symptom_en=muse_c.detail,
+                why_zh="Meta Muse 购物者在对话里直接下单时，核心依赖 Shopify Catalog 同步与 Shop Pay 一键结账；未开启会直接流失高意向 AI 订单。",
+                why_en="Meta Muse completes in-chat purchases via Shopify Catalog and Shop Pay. Missing express checkout adds friction and drops conversion.",
+                action_zh="在 Shopify 后台开启 `Shop Pay`，并进入 `Sales Channels > Agentic` 确认主力商品已同步至 Meta / AI 购物渠道。",
+                action_en="Enable `Shop Pay` in Shopify Payments and confirm flagship collections are active under `Sales Channels > Agentic`.",
+            )
+        )
+
+    missing_ptype = [p for p in valid_prods if not p.catalog_product_type]
+    weak_top6k = [p for p in valid_prods if not p.muse_top6k_specs_ok]
+    unmapped_var_imgs = [p for p in valid_prods if p.variant_image_mapped is False]
+    if valid_prods and (len(missing_ptype) >= max(1, len(valid_prods) // 2) or weak_top6k or unmapped_var_imgs):
+        muse_gaps_zh = []
+        muse_gaps_en = []
+        if missing_ptype:
+            muse_gaps_zh.append(f"{len(missing_ptype)}/{len(valid_prods)} 个商品缺少标准类目/product_type")
+            muse_gaps_en.append(f"{len(missing_ptype)}/{len(valid_prods)} products missing product_type/category")
+        if weak_top6k:
+            muse_gaps_zh.append(f"{len(weak_top6k)}/{len(valid_prods)} 个商品描述前 6,000 字符缺少清晰硬参数/材质/尺码信息")
+            muse_gaps_en.append(f"{len(weak_top6k)}/{len(valid_prods)} products lack clear specs/materials in the first 6,000 chars")
+        if unmapped_var_imgs:
+            muse_gaps_zh.append(f"{len(unmapped_var_imgs)} 个多变体商品未给各变体绑定独立图片")
+            muse_gaps_en.append(f"{len(unmapped_var_imgs)} multi-variant products lack variant-specific images")
+        items.append(
+            Prescription(
+                priority="P1",
+                track="B",
+                title_zh="按 Meta Muse 选购策略优化商品类目、前 6,000 字符硬参数与变体图映射",
+                title_en="Optimize Product Categories, Top-6,000-Char Specs & Variant Images for Meta Muse",
+                symptom_zh="；".join(muse_gaps_zh) + "。",
+                symptom_en="; ".join(muse_gaps_en) + ".",
+                why_zh="Meta Muse 通过 Shopify Catalog 做跨店筛选与比价：依赖标准类目归类、优先解析描述前 6,000 字符里的材质/尺寸/包装清单，并要求多变体绑定独立图片与实时库存。",
+                why_en="Meta Muse filters and compares stores via Shopify Catalog: it relies on standard categories, prioritizes the first 6,000 description characters for specs/box contents, and expects distinct variant images.",
+                action_zh="在 Shopify 后台为每个商品填全 `Category`（标准商品类目）与 `Product type`，把核心材质/尺寸/适用场景/包装清单写进描述前 6,000 字符，并为每个颜色/款式变体绑定对应图片及 Metafield Catalog Mapping。",
+                action_en="Map Shopify Standard Categories + `product_type`, put materials/dimensions/use-cases/what's-in-the-box in the first 6,000 chars, and assign variant-specific images plus Metafield Catalog Mapping.",
+            )
+        )
+
+    # 16. Meta hygiene (P2)
     meta_issues = [p for p in valid_prods if not (p.has_canonical and p.has_og_meta and p.meta_desc_ok)]
     if meta_issues:
         items.append(
@@ -590,6 +638,69 @@ def _build_agent_view_rows(
     return pa, rows
 
 
+def _build_muse_readiness_rows(
+    checks: list[CheckItem],
+    product_audits: list[ProductAudit],
+    site_ctx: SiteContext | None,
+    lang: str = "zh",
+) -> list[tuple[str, str, bool]]:
+    """Build Meta Muse shopping-agent strategy readiness checklist rows."""
+    zh = lang == "zh"
+    check_map = {c.name: c for c in checks}
+    valid = [p for p in product_audits if p.http_status == 200 and not p.waf_blocked]
+
+    robots_c = check_map.get("AI Bot Access (/robots.txt)")
+    meta_bot_ok = bool(robots_c and robots_c.status == "PASS")
+    shop_pay_ok = bool(site_ctx and "Shop Pay" in (site_ctx.payment_methods or []))
+    policy_c = check_map.get("Standard Shopify Policy Pages")
+    policy_ok = bool(policy_c and policy_c.status == "PASS")
+
+    ptype_ok_n = sum(1 for p in valid if p.catalog_product_type)
+    top6k_ok_n = sum(1 for p in valid if p.muse_top6k_specs_ok)
+    title_ok_n = sum(1 for p in valid if p.muse_title_clear)
+    multi_var = [p for p in valid if p.variant_image_mapped is not None]
+    var_img_ok = all(p.variant_image_mapped for p in multi_var) if multi_var else True
+
+    total = len(valid)
+    return [
+        (
+            "Meta 爬虫放行 (Meta-ExternalAgent)" if zh else "Meta Crawler Access (Meta-ExternalAgent)",
+            ("已放行" if zh else "Allowed") if meta_bot_ok else ("存在拦截，需检查 /robots.txt" if zh else "Blocked in /robots.txt"),
+            meta_bot_ok,
+        ),
+        (
+            "Shop Pay 聊天内一键结账信号" if zh else "Shop Pay In-Chat Checkout Signal",
+            ("已检出 Shop Pay" if zh else "Shop Pay detected") if shop_pay_ok else ("未检出 Shop Pay（Muse 下单有阻力）" if zh else "Shop Pay not detected"),
+            shop_pay_ok,
+        ),
+        (
+            "商品标准类目 (product_type)" if zh else "Product Category / Type Coverage",
+            (f"{ptype_ok_n}/{total} 个商品已填" if zh else f"{ptype_ok_n}/{total} populated") if total else ("无样本" if zh else "No sample"),
+            total > 0 and ptype_ok_n == total,
+        ),
+        (
+            "描述前 6,000 字符硬参数覆盖" if zh else "Top-6,000-Char Spec & Material Coverage",
+            (f"{top6k_ok_n}/{total} 个商品达标" if zh else f"{top6k_ok_n}/{total} clear") if total else ("无样本" if zh else "No sample"),
+            total > 0 and top6k_ok_n == total,
+        ),
+        (
+            "商品标题清晰度（含品类/核心属性）" if zh else "Descriptive Product Titles",
+            (f"{title_ok_n}/{total} 个商品清晰" if zh else f"{title_ok_n}/{total} clear") if total else ("无样本" if zh else "No sample"),
+            total > 0 and title_ok_n == total,
+        ),
+        (
+            "多变体专属图片映射" if zh else "Variant-Specific Image Mapping",
+            ("已映射或单变体" if zh else "Mapped / single-variant") if var_img_ok else ("部分多变体未绑定独立图" if zh else "Some variants missing images"),
+            var_img_ok,
+        ),
+        (
+            "履约与退换货政策合规（Muse 下单前置条件）" if zh else "Fulfillment & Return Policy Compliance",
+            ("4 大政策齐全且含具体天数" if zh else "All 4 policies verified with timelines") if policy_ok else ("政策缺失或未写明具体天数" if zh else "Policies missing or vague"),
+            policy_ok,
+        ),
+    ]
+
+
 def build_agent_handoff_prompt(
     base_url: str,
     checks: list[CheckItem],
@@ -617,7 +728,9 @@ def build_agent_handoff_prompt(
         else ("未检出" if zh else "None detected")
     )
     ret_str = (
-        f"{site_ctx.return_days_extracted} 天" if (site_ctx and site_ctx.return_days_extracted) else ("未自动提取" if zh else "Not extracted")
+        (f"{site_ctx.return_days_extracted} 天" if zh else f"{site_ctx.return_days_extracted} days")
+        if (site_ctx and site_ctx.return_days_extracted)
+        else ("未自动提取" if zh else "Not extracted")
     )
 
     existing_fields: list[str] = []
@@ -646,10 +759,18 @@ def build_agent_handoff_prompt(
             if pa.price_mismatch:
                 issues.append("价格不一致" if zh else "price mismatch")
             if pa.spec_image_traps:
-                issues.append(f"疑似参数图: {', '.join(pa.spec_image_traps[:2])}")
+                issues.append(
+                    f"疑似参数图: {', '.join(pa.spec_image_traps[:2])}"
+                    if zh
+                    else f"suspected spec images: {', '.join(pa.spec_image_traps[:2])}"
+                )
             if pa.image_count > 0 and pa.missing_alt_count > 0:
                 samples = f" ({', '.join(pa.missing_alt_samples[:2])})" if pa.missing_alt_samples else ""
-                issues.append(f"{pa.missing_alt_count}/{pa.image_count}图缺alt{samples}")
+                issues.append(
+                    f"{pa.missing_alt_count}/{pa.image_count}图缺alt{samples}"
+                    if zh
+                    else f"{pa.missing_alt_count}/{pa.image_count} imgs missing alt{samples}"
+                )
             if pa.dirty_url_handle:
                 issues.append("URL含编码脏字符" if zh else "dirty URL handle")
             if not pa.has_faq:
@@ -661,9 +782,9 @@ def build_agent_handoff_prompt(
 
     if zh:
         lines = [
-            f"你现在是独立站 `{domain}`（{base_url}）的 Shopify 技术与 AI 导购优化工程师。",
+            f"你现在是独立站 `{domain}`（{base_url}）的 Shopify 技术与 AI 导购优化工程师（重点针对 **Meta Muse 购物 Agent** 及 ChatGPT Shopping / Perplexity / Google AI Mode）。",
             f"该站点刚完成静态 AI 导购可读性体检，当前得分 **{scorecard.total_score}/100（等级 {scorecard.grade}）**。",
-            "请严格按照以下**站点技术指纹**与**三轨制工单**协助我落地改造，目标是让 ChatGPT Shopping / Perplexity / Google AI / Claude 能完整抓取、信任并推荐本店商品。",
+            "请严格按照以下**站点技术指纹**与**三轨制工单**协助我落地改造：一方面修复静态抓取/JSON-LD/评论盲区，另一方面针对 **Meta Muse 选购策略**（Shopify Catalog 同步、描述前 6,000 字符硬参数与包装清单、标准类目与 Metafield 映射、变体专属图、Shop Pay 聊天内一键结账）做专项优化。",
             "",
             "### 一、站点技术指纹（静态实测事实，请勿猜测）",
             f"- **主题**：`{theme_str}` | **主币种**：`{curr_str}`（严禁在代码中硬编码错误币种）",
@@ -713,9 +834,9 @@ def build_agent_handoff_prompt(
 
     # English three-track handoff prompt
     lines = [
-        f"You are the Shopify engineer and AI-commerce specialist for `{domain}` ({base_url}).",
+        f"You are the Shopify engineer and AI-commerce specialist for `{domain}` ({base_url}), optimizing specifically for **Meta Muse shopping agents** as well as ChatGPT Shopping, Perplexity, and Google AI Mode.",
         f"This store just completed a static AI shopping-agent audit and scored **{scorecard.total_score}/100 (Grade {scorecard.grade})**.",
-        "Execute the three-track work order below using the verified tech fingerprint so ChatGPT Shopping, Perplexity, Google AI Mode, and Claude can crawl, trust, and recommend our catalog.",
+        "Execute the three-track work order below using the verified tech fingerprint. Prioritize both static HTML/JSON-LD fixes and **Meta Muse selection strategy** (Shopify Catalog sync, clear specs/box contents within the first 6,000 description characters, Shopify Standard Categories & Metafield mapping, variant-specific images, and Shop Pay in-chat checkout).",
         "",
         "### 1. Verified Tech Fingerprint (Do Not Guess)",
         f"- **Theme**: `{theme_str}` | **Store Currency**: `{curr_str}` (never hardcode the wrong currency)",
@@ -832,8 +953,12 @@ def render_markdown_report(
     verdict = GRADE_VERDICTS[scorecard.grade]["zh" if zh else "en"]
     prescriptions = collect_prescriptions(checks, product_audits, site_ctx=site_ctx, base_url=base_url)
     flagship_pa, agent_view_rows = _build_agent_view_rows(product_audits, site_ctx, lang=lang)
-    handoff = build_agent_handoff_prompt(
-        base_url, checks, product_audits, scorecard, prescriptions, lang=lang, site_ctx=site_ctx
+    muse_rows = _build_muse_readiness_rows(checks, product_audits, site_ctx, lang=lang)
+    handoff_zh = build_agent_handoff_prompt(
+        base_url, checks, product_audits, scorecard, prescriptions, lang="zh", site_ctx=site_ctx
+    )
+    handoff_en = build_agent_handoff_prompt(
+        base_url, checks, product_audits, scorecard, prescriptions, lang="en", site_ctx=site_ctx
     )
 
     if zh:
@@ -869,6 +994,18 @@ def render_markdown_report(
             )
             for label, val, ok in agent_view_rows:
                 lines.append(f"| {label} | {_escape_md_cell(val)} | {'**可见**' if ok else '**盲区**'} |")
+
+        lines.extend(
+            [
+                "",
+                "## 2.5 Meta Muse 购物 Agent 专项适配评估",
+                "",
+                "| Muse 选购核心指标 | 当前检测结果 | 状态 |",
+                "| :--- | :--- | :---: |",
+            ]
+        )
+        for label, val, ok in muse_rows:
+            lines.append(f"| {label} | {_escape_md_cell(val)} | {'**就绪**' if ok else '**待优化**'} |")
 
         lines.extend(
             [
@@ -915,12 +1052,20 @@ def render_markdown_report(
 
         lines.extend(
             [
-                "## 6. 一键发给商家 AI Agent 的三轨制落地工单（直接复制粘贴）",
+                "## 6. 一键发给商家 AI Agent 的三轨制落地工单（中英双语版，直接复制粘贴）",
                 "",
-                "> 将下方完整代码块直接复制发送给 Cursor / Claude Code / Antigravity 或独立站运营 Agent，即可按 Track A（代码）/ Track B（后台）/ Track C（事实确认）安全开工：",
+                "> 以下同时提供**中文版**与**英文版**两套 AI 落地提示词（均已融入 Meta Muse 选购策略与本店技术指纹），按团队或 Agent 习惯直接复制其一发送给 Cursor / Claude Code / Antigravity / 独立站运营 Agent 即可开工。",
+                "",
+                "### 6.1 中文版 AI 落地提示词",
                 "",
                 "```markdown",
-                handoff,
+                handoff_zh,
+                "```",
+                "",
+                "### 6.2 English AI Agent Handoff Prompt",
+                "",
+                "```markdown",
+                handoff_en,
                 "```",
                 "",
                 "## 7. 静态检测覆盖不到的 3 件事（建议人工复核）",
@@ -968,6 +1113,18 @@ def render_markdown_report(
     lines.extend(
         [
             "",
+            "## 2.5 Meta Muse Shopping-Agent Readiness",
+            "",
+            "| Meta Muse Selection Signal | Current Finding | Status |",
+            "| :--- | :--- | :---: |",
+        ]
+    )
+    for label, val, ok in muse_rows:
+        lines.append(f"| {label} | {_escape_md_cell(val)} | {'**Ready**' if ok else '**Needs Work**'} |")
+
+    lines.extend(
+        [
+            "",
             "## 3. Site-Level Infrastructure & Brand Entity Checks",
             "",
             "| Category | Check | Status | Details |",
@@ -1010,10 +1167,18 @@ def render_markdown_report(
 
     lines.extend(
         [
-            "## 6. Three-Track Work Order Prompt for Your AI Agent (Copy & Paste)",
+            "## 6. Three-Track Work Order Prompts for Your AI Agent (Bilingual: EN + ZH)",
+            "",
+            "### 6.1 English AI Agent Handoff Prompt",
             "",
             "```markdown",
-            handoff,
+            handoff_en,
+            "```",
+            "",
+            "### 6.2 中文版 AI 落地提示词",
+            "",
+            "```markdown",
+            handoff_zh,
             "```",
             "",
             "## 7. What This Static Audit Cannot Check (Manual Verification Needed)",
@@ -1068,8 +1233,12 @@ def render_html_report(
     verdict = GRADE_VERDICTS[scorecard.grade]["zh" if zh else "en"]
     prescriptions = collect_prescriptions(checks, product_audits, site_ctx=site_ctx, base_url=base_url)
     flagship_pa, agent_view_rows = _build_agent_view_rows(product_audits, site_ctx, lang=lang)
-    handoff_prompt = build_agent_handoff_prompt(
-        base_url, checks, product_audits, scorecard, prescriptions, lang=lang, site_ctx=site_ctx
+    muse_rows = _build_muse_readiness_rows(checks, product_audits, site_ctx, lang=lang)
+    handoff_zh = build_agent_handoff_prompt(
+        base_url, checks, product_audits, scorecard, prescriptions, lang="zh", site_ctx=site_ctx
+    )
+    handoff_en = build_agent_handoff_prompt(
+        base_url, checks, product_audits, scorecard, prescriptions, lang="en", site_ctx=site_ctx
     )
 
     e = html_lib.escape
@@ -1114,6 +1283,24 @@ def render_html_report(
           <div class="av-grid">{''.join(av_rows_html)}</div>
         </div>
         """
+
+    # Meta Muse Shopping-Agent Readiness Card
+    muse_rows_html = []
+    for label, val, ok in muse_rows:
+        cls = "av-ok" if ok else "av-miss"
+        muse_rows_html.append(
+            f'<div class="av-row"><span class="av-k">{e(label)}</span>'
+            f'<span class="av-v {cls}">{e(val)}</span></div>'
+        )
+    muse_card_html = f"""
+    <h2>{'2.5 Meta Muse 购物 Agent 专项适配评估' if zh else '2.5 Meta Muse Shopping-Agent Readiness'}</h2>
+    <div class="av-card">
+      <div class="av-header">
+        <span>{'MUSE CHECK · 针对 Meta Muse 购物者与选购策略（Shopify Catalog + Shop Pay + 前 6,000 字符硬参数）' if zh else 'MUSE CHECK · Meta Muse Selection Strategy (Shopify Catalog + Shop Pay + Top 6,000 Chars)'}</span>
+      </div>
+      <div class="av-grid">{''.join(muse_rows_html)}</div>
+    </div>
+    """
 
     site_rows = [
         f"<tr><td>{e(c.category)}</td><td><code>{e(c.name)}</code></td>"
@@ -1319,6 +1506,8 @@ def render_html_report(
 
   {agent_view_html}
 
+  {muse_card_html}
+
   <h2>{'3. 站点级基础设施与品牌实体检测' if zh else '3. Site-Level Infrastructure & Brand Entity'}</h2>
   <div class="table-wrap">
     <table>
@@ -1353,13 +1542,20 @@ def render_html_report(
   <h2>{'5. Agent 时代改造处方（按优先级排序）' if zh else '5. Actionable Remediation Plan'}</h2>
   {''.join(rx_html)}
 
-  <h2>{'6. 一键发给商家 AI Agent 的三轨制落地工单' if zh else '6. Three-Track Work Order Prompt for Your AI Agent'}</h2>
+  <h2>{'6. 一键发给商家 AI Agent 的三轨制落地工单（中英双语版）' if zh else '6. Three-Track Work Order Prompts for Your AI Agent (Bilingual: EN + ZH)'}</h2>
+  <div class="handoff-box" style="margin-bottom:16px;">
+    <div class="handoff-bar">
+      <span class="handoff-hint">中文版 AI 落地提示词（已融入 Meta Muse 选购策略与本店技术指纹，发给 Cursor / Claude Code / 运营 Agent 直接开工）</span>
+      <button class="copy-btn" onclick="copyById('agent-handoff-zh', this, '已复制中文版 ✓')">一键复制中文提示词</button>
+    </div>
+    <pre id="agent-handoff-zh" class="handoff-pre">{e(handoff_zh)}</pre>
+  </div>
   <div class="handoff-box">
     <div class="handoff-bar">
-      <span class="handoff-hint">{'直接复制下方工单，粘贴给 Cursor / Claude Code / Antigravity 或运营 Agent 即可安全落地' if zh else 'Copy and paste directly into Cursor, Claude Code, or your store-ops AI agent'}</span>
-      <button class="copy-btn" onclick="copyHandoff(this)">{'一键复制工单' if zh else 'Copy Work Order'}</button>
+      <span class="handoff-hint">English AI Agent Handoff Prompt (Tailored for Meta Muse &amp; global shopping agents; paste into Cursor / Claude Code)</span>
+      <button class="copy-btn" onclick="copyById('agent-handoff-en', this, 'Copied EN ✓')">Copy English Prompt</button>
     </div>
-    <pre id="agent-handoff-prompt" class="handoff-pre">{e(handoff_prompt)}</pre>
+    <pre id="agent-handoff-en" class="handoff-pre">{e(handoff_en)}</pre>
   </div>
 
   <div class="footer">
@@ -1367,9 +1563,8 @@ def render_html_report(
   </div>
 </div>
 <script>
-function copyHandoff(btn) {{
-  var text = document.getElementById('agent-handoff-prompt').innerText;
-  var doneLabel = {'"已复制 ✓"' if zh else '"Copied ✓"'};
+function copyById(elId, btn, doneLabel) {{
+  var text = document.getElementById(elId).innerText;
   function markDone() {{
     var old = btn.innerText;
     btn.innerText = doneLabel;

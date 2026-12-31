@@ -2,7 +2,7 @@
 
 English | [简体中文](README_ZH.md)
 
-A deterministic Python CLI that audits a Shopify store's public static HTML and feeds to see what AI shopping agents (ChatGPT Shopping, Perplexity, Google AI Mode, Claude) can actually read, then outputs a Markdown + standalone HTML diagnostic report and a ready-to-paste fix prompt for your own coding agent.
+A deterministic Python CLI that audits a Shopify store's public static HTML and feeds to see what AI shopping agents (Meta Muse, ChatGPT Shopping, Perplexity, Google AI Mode, Claude) can actually read, then outputs a Markdown + standalone HTML diagnostic report along with **bilingual (EN + ZH) ready-to-paste fix prompts** for your own coding agent.
 
 No LLM API keys, no headless browser, and no Shopify admin login required.
 
@@ -74,7 +74,8 @@ python audit.py https://your-store.com --no-html -o report.md
 Every report also includes:
 
 - **Agent View**: shows the exact fields a static crawler extracts from your flagship product, with missing fields highlighted.
-- **Agent Handoff Work Order**: a copy-paste prompt (with a one-click copy button in HTML) pre-filled with detected theme, review app, currency, and missing fields, split into **Track A** (theme `.liquid` patches), **Track B** (Shopify Admin/app settings), and **Track C** (facts to confirm before writing code).
+- **Meta Muse Readiness Check**: checks `Meta-ExternalAgent` access, Shop Pay in-chat checkout signals, Shopify `product_type` coverage, key specs within the first 6,000 description characters, descriptive titles, and variant-specific image mapping.
+- **Bilingual Agent Handoff Work Orders (EN + ZH)**: two copy-paste prompts (each with a one-click copy button in HTML) pre-filled with detected theme, review app, currency, and missing fields, split into **Track A** (theme `.liquid` patches), **Track B** (Shopify Admin/app settings), and **Track C** (facts to confirm before writing code).
 
 ## Tests
 
