@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shopify-agent-audit"
+version = "2.1.0"
+description = "Deterministic static HTTP AI-readiness diagnostic & Agent handoff generator for Shopify stores"
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.31.0",
+    "beautifulsoup4>=4.12.0",
+]
+
+[project.scripts]
+shopify-agent-audit = "audit:main"
+
+[tool.setuptools]
+py-modules = ["audit", "report_builder"]

@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+diagnosis_*.md
+diagnosis_*.html
+diagnosis_*.pdf
+diagnosis_*.json
+comparison_report.md
+*.egg-info/
